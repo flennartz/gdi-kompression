@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="de">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>GdI – Entropie-Codierung</title>
+    <link rel="stylesheet" href="assets/style.css">
+    <style>
+        #gk .gk-tree {border: 1px solid #ddd; border-radius: 10px; background: #fff; padding: 6px; overflow-x: auto;}
+        #gk .gk-tree svg {display: block; margin: 0 auto; max-width: 100%; height: auto;}
+        #gk .gk-tree .gk-n circle {fill: #fff; stroke: #444; stroke-width: 1.5;}
+        #gk .gk-tree .gk-n.gk-leaf circle {fill: #eef3fd; stroke: #3367d6;}
+        #gk .gk-tree .gk-n.gk-newp circle {fill: #fff3c4; stroke: #e0a800; stroke-width: 2.5;}
+        #gk .gk-tree .gk-n.gk-pick circle {stroke: #e0a800; stroke-width: 2.5;}
+        #gk .gk-tree text {font-family: ui-monospace, Consolas, monospace; font-size: 14px; text-anchor: middle;}
+        #gk .gk-tree line {stroke: #888; stroke-width: 1.4;}
+        #gk .gk-tree .gk-el {fill: #2559b8; font-size: 12px; font-weight: 700;}
+        #gk td.gk-code {font-family: ui-monospace, Consolas, monospace; letter-spacing: 1px;}
+        #gk tr.gk-active td {background: #fff3c4;}
+    </style>
+</head>
+<body>
+<div id="gk">
+    <h2>Entropie-Codierung</h2>
+    <p class="gk-small">
+        Idee: Häufige Zeichen erhalten kurze Bitmuster, seltene Zeichen lange. Damit die Bitfolge ohne Trennzeichen
+        eindeutig decodiert werden kann, muss der Code <strong>präfixfrei</strong> sein: Kein Codewort ist der Anfang
+        eines anderen.
+    </p>
+
+    <div class="gk-bar">
+        <label for="gk-text">Text:</label>
+        <input type="text" id="gk-text" style="flex:1 1 280px" value="rhabarberbarbara">
+        <button type="button" class="gk-primary" id="gk-go">Codieren</button>
+        <span class="gk-small">Beispiele:</span>
+        <span id="gk-ex" class="gk-bar"></span>
+    </div>
+    <div class="gk-bar">
+        <span>Verfahren:</span>
+        <button type="button" data-m="rank" aria-pressed="true">Rangcode 1, 01, 001, …</button>
+        <button type="button" data-m="huff" aria-pressed="false">Huffman</button>
+    </div>
+    <div id="gk-err" class="gk-err"></div>
+
+    <div class="gk-info" id="gk-methodinfo"></div>
+
+    <div class="gk-cols">
+        <div style="flex: 0 1 auto; min-width:0">
+            <h4>Häufigkeiten und Codetabelle</h4>
+            <table class="gk-tab" id="gk-table"></table>
+            <p class="gk-small" id="gk-tie"></p>
+        </div>
+        <div class="gk-col" id="gk-treecol">
+            <h4>Huffman-Baum</h4>
+            <div class="gk-bar" id="gk-treeplayer"></div>
+            <div class="gk-tree" id="gk-tree"></div>
+            <div class="gk-expl" id="gk-treeexpl"></div>
+        </div>
+    </div>
+
+    <h3>Codierung des Textes</h3>
+    <div class="gk-bar" id="gk-encplayer"></div>
+    <div class="gk-panel">
+        <div class="gk-chips" id="gk-textchips"></div>
+        <div class="gk-bits" id="gk-bits"></div>
+        <div class="gk-expl" id="gk-encexpl"></div>
+    </div>
+    <div class="gk-stats" id="gk-stats"></div>
+    <div class="gk-warning gk-small">
+        Für das Decodieren muss die Codetabelle bekannt sein. Bei der Kompression wird sie daher zusammen mit den
+        Daten gespeichert – bei kurzen Texten kann das die Ersparnis wieder aufzehren.
+    </div>
+
+    <h3>Decodieren</h3>
+    <p class="gk-small">Die Bitfolge wird mit der oben gezeigten Codetabelle (aktuelles Verfahren) decodiert.</p>
+    <div class="gk-bar">
+        <input type="text" id="gk-decbits" style="flex:1 1 320px" placeholder="z. B. 0110001...">
+        <button type="button" class="gk-primary" id="gk-decgo">Decodieren</button>
+        <button type="button" id="gk-decfill">Bitfolge von oben übernehmen</button>
+    </div>
+    <div id="gk-decerr" class="gk-err"></div>
+    <div class="gk-bits" id="gk-decbitsout"></div>
+    <div id="gk-decout"></div>
+</div>
+
+<script src="assets/kern.js"></script>
+<script src="assets/player.js"></script>
+<script>
+(function () {
+    "use strict";
+    var K = window.GdiKern;
+    function $(id) { return document.getElementById(id); }
+    function esc(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
+    function shown(c) { return c === " " ? "␣" : esc(c); }
+    var COLORS = ["#dbe7fd", "#dff2df", "#fde2cf", "#f3dcf7", "#fff1b8", "#d7f0f0", "#f8d7da", "#e6e6e6", "#e2f0cb", "#ffd9ec"];
+
+    var method = "rank", S = null;
+    ["rhabarberbarbara", "mississippi", "abrakadabra", "ananasbanane", "aaaaaaab", "lauflaengencodierung"].forEach(function (w) {
+        var b = document.createElement("button");
+        b.type = "button"; b.textContent = w;
+        b.addEventListener("click", function () { $("gk-text").value = w; run(); });
+        $("gk-ex").appendChild(b);
+    });
+    document.querySelectorAll("[data-m]").forEach(function (b) {
+        b.addEventListener("click", function () {
+            method = b.dataset.m;
+            document.querySelectorAll("[data-m]").forEach(function (x) { x.setAttribute("aria-pressed", x === b ? "true" : "false"); });
+            render();
+        });
+    });
+    $("gk-go").addEventListener("click", run);
+    $("gk-text").addEventListener("keydown", function (e) { if (e.key === "Enter") { run(); } });
+
+    var encPlayer = GdiPlayer({root: $("gk-encplayer"), onShow: showEnc});
+    var treePlayer = GdiPlayer({root: $("gk-treeplayer"), onShow: showTree});
+
+    function run() {
+        var text = $("gk-text").value;
+        $("gk-err").textContent = "";
+        if (K.chars(text).length === 0) { $("gk-err").textContent = "Bitte einen Text eingeben."; S = null; return; }
+        if (K.chars(text).length > 400) { $("gk-err").textContent = "Bitte höchstens 400 Zeichen eingeben."; S = null; return; }
+        var freq = K.frequencies(text);
+        S = {text: text, chars: K.chars(text), freq: freq, rank: K.rankCode(freq), huff: K.huffman(freq)};
+        S.color = new Map(freq.map(function (f, i) { return [f.ch, COLORS[i % COLORS.length]]; }));
+        treePlayer.load(S.huff.steps.length, true);
+        render();
+    }
+    function table() { return method === "rank" ? S.rank : S.huff.codes; }
+
+    function render() {
+        if (!S) { return; }
+        $("gk-methodinfo").innerHTML = method === "rank"
+            ? "<strong>Rangcode:</strong> Die Zeichen werden nach absteigender Häufigkeit sortiert und erhalten der Reihe nach " +
+            "<code>1</code>, <code>01</code>, <code>001</code>, <code>0001</code>, … Das letzte (seltenste) Zeichen darf die reine " +
+            "Nullfolge erhalten. Der Code ist präfixfrei: Jedes Codewort endet mit der ersten 1 – nur das letzte besteht nur aus Nullen."
+            : "<strong>Huffman:</strong> Die beiden seltensten Knoten werden immer wieder zu einem neuen Knoten zusammengefasst, bis nur noch " +
+            "ein Baum übrig ist. Der Weg von der Wurzel zu einem Zeichen ergibt sein Codewort (links = 0, rechts = 1). " +
+            "Huffman liefert unter allen zeichenweisen präfixfreien Codes die kürzeste Gesamtlänge.";
+        $("gk-treecol").style.display = method === "huff" ? "" : "none";
+        var t = table(), total = S.chars.length;
+        var h = "<tr><th>Zeichen</th><th>Anzahl</th><th>Codewort</th><th>Länge</th><th>Bits gesamt</th></tr>";
+        t.forEach(function (r) {
+            h += "<tr data-ch='" + esc(r.ch) + "'><td class='gk-c' style='background:" + S.color.get(r.ch) + "'><strong>" + shown(r.ch) + "</strong></td><td class='gk-r'>" + r.n +
+                "</td><td class='gk-code'>" + r.code + "</td><td class='gk-r'>" + r.code.length + "</td><td class='gk-r'>" + r.n * r.code.length + "</td></tr>";
+        });
+        var bits = t.reduce(function (s, r) { return s + r.n * r.code.length; }, 0);
+        h += "<tr><th>Summe</th><th class='gk-r'>" + total + "</th><th></th><th></th><th class='gk-r'>" + bits + "</th></tr>";
+        $("gk-table").innerHTML = h;
+        var ties = [];
+        S.freq.forEach(function (f, i) { if (i && S.freq[i - 1].n === f.n) { ties.push(f.n); } });
+        $("gk-tie").textContent = ties.length && method === "rank" ? "Gleich häufige Zeichen sind in Zeichenreihenfolge (alphabetisch) sortiert – eine andere Reihenfolge wäre genauso gut." : "";
+        S.enc = K.encodeWith(S.text, t);
+        encPlayer.load(S.chars.length, true);
+        stats();
+    }
+
+    function stats() {
+        var n = S.chars.length, rb = K.encodeWith(S.text, S.rank).bits.length, hb = K.encodeWith(S.text, S.huff.codes).bits.length;
+        function st(lab, bits, best) {
+            return "<div class='gk-stat " + (best ? "gk-best" : "") + "'>" + lab + "<b>" + bits + " Bit</b><span class='gk-small'>" +
+                String(Math.round(bits / n * 100) / 100).replace(".", ",") + " Bit/Zeichen</span></div>";
+        }
+        var best = Math.min(rb, hb);
+        $("gk-stats").innerHTML = st("ASCII (8 Bit)", n * 8, false) + st("UTF-16 (16 Bit)", n * 16, false) +
+            st("Rangcode", rb, rb === best) + st("Huffman", hb, hb === best);
+    }
+
+    function segHTML(parts, hl) {
+        return parts.map(function (p, i) {
+            return "<span class='gk-seg" + (i === hl ? " gk-hl" : "") + "' style='background:" + S.color.get(p.ch) + "'><span class='gk-b'>" + p.code +
+                "</span><span class='gk-l'>" + shown(p.ch) + "</span></span>";
+        }).join("");
+    }
+    function showEnc(k) {
+        if (!S || !S.enc) { return; }
+        var parts = S.enc.parts;
+        $("gk-textchips").innerHTML = S.chars.map(function (c, i) {
+            return "<span class='gk-chip" + (i === k - 1 ? " gk-hl" : (i >= k ? " gk-dim" : "")) + "' style='background:" + (i < k ? S.color.get(c) : "#fff") + "'>" + shown(c) + "</span>";
+        }).join("");
+        $("gk-bits").innerHTML = k ? segHTML(parts.slice(0, k), k - 1) : "<span class='gk-small'>(noch keine Bits)</span>";
+        document.querySelectorAll("#gk-table tr[data-ch]").forEach(function (tr) {
+            tr.classList.toggle("gk-active", k > 0 && k <= parts.length && tr.dataset.ch === parts[k - 1].ch);
+        });
+        var e = $("gk-encexpl"), soFar = parts.slice(0, k).reduce(function (s, p) { return s + p.code.length; }, 0);
+        e.className = "gk-expl" + (k === parts.length ? " gk-done" : "");
+        if (k === 0) { e.innerHTML = "Jedes Zeichen wird durch sein Codewort aus der Tabelle ersetzt."; }
+        else if (k < parts.length) { e.innerHTML = "Zeichen " + k + ": <strong>" + shown(parts[k - 1].ch) + "</strong> → <code>" + parts[k - 1].code + "</code> · bisher " + soFar + " Bit"; }
+        else {
+            e.innerHTML = "Fertig: <span class='gk-mono' style='word-break:break-all'>" + S.enc.bits + "</span> (" + S.enc.bits.length + " Bit statt " + parts.length * 16 +
+                " Bit bei 16 Bit pro Zeichen). Die farbige Aufteilung dient nur dem Verständnis – gespeichert wird die Bitfolge ohne Trennzeichen.";
+        }
+    }
+
+    /* ---------- Huffman-Baum ---------- */
+    function forestAfter(k) {
+        var leaves = S.huff.steps.length ? null : [S.huff.root];
+        var pool = [];
+        // Blätter in Tabellenreihenfolge
+        function collect(n) { if (n.ch !== undefined) { pool.push(n); } else { collect(n.left); collect(n.right); } }
+        if (leaves) { return leaves; }
+        collect(S.huff.root);
+        var order = new Map(S.freq.map(function (f, i) { return [f.ch, i]; }));
+        pool.sort(function (a, b) { return order.get(a.ch) - order.get(b.ch); });
+        var i;
+        for (i = 0; i < k; i++) {
+            var st = S.huff.steps[i], ia = pool.indexOf(st.a), ib = pool.indexOf(st.b);
+            var pos = Math.min(ia, ib);
+            pool = pool.filter(function (x) { return x !== st.a && x !== st.b; });
+            pool.splice(pos, 0, st.p);
+        }
+        return pool;
+    }
+    function showTree(k) {
+        if (!S) { return; }
+        var forest = forestAfter(k), cur = k > 0 ? S.huff.steps[k - 1] : null, next = k < S.huff.steps.length ? S.huff.steps[k] : null;
+        var xs = 0, DX = 58, DY = 66, maxD = 0, items = [], edges = [];
+        function depth(n) { return n.ch !== undefined ? 0 : 1 + Math.max(depth(n.left), depth(n.right)); }
+        forest.forEach(function (t) { maxD = Math.max(maxD, depth(t)); });
+        function place(n, d) {
+            var p;
+            if (n.ch !== undefined) { p = {x: xs * DX + 26, y: d}; xs++; }
+            else {
+                var l = place(n.left, d + 1), r = place(n.right, d + 1);
+                p = {x: (l.x + r.x) / 2, y: d};
+                edges.push({a: p, b: l, lab: "0"}, {a: p, b: r, lab: "1"});
+            }
+            items.push({n: n, p: p});
+            return p;
+        }
+        forest.forEach(function (t) { var dt = depth(t); place(t, maxD - dt); xs += 0.4; });
+        var W = Math.max(xs * DX + 20, 120), Hh = maxD * DY + 70;
+        var s = "<svg viewBox='0 0 " + W + " " + Hh + "' width='" + W + "' height='" + Hh + "'>";
+        edges.forEach(function (e) {
+            var y1 = e.a.y * DY + 22, y2 = e.b.y * DY + 22;
+            s += "<line x1='" + e.a.x + "' y1='" + y1 + "' x2='" + e.b.x + "' y2='" + y2 + "'/>";
+            s += "<text class='gk-el' x='" + ((e.a.x + e.b.x) / 2 + (e.lab === "0" ? -8 : 8)) + "' y='" + ((y1 + y2) / 2) + "'>" + e.lab + "</text>";
+        });
+        items.forEach(function (it) {
+            var n = it.n, leaf = n.ch !== undefined, cls = "gk-n" + (leaf ? " gk-leaf" : "") + (cur && n === cur.p ? " gk-newp" : "") +
+                (next && (n === next.a || n === next.b) ? " gk-pick" : "");
+            var y = it.p.y * DY + 22;
+            s += "<g class='" + cls + "'><circle cx='" + it.p.x + "' cy='" + y + "' r='17'/><text x='" + it.p.x + "' y='" + (y + 4) + "'>" + n.w + "</text>";
+            if (leaf) { s += "<text x='" + it.p.x + "' y='" + (y + 33) + "' style='font-weight:700'>" + shown(n.ch) + "</text>"; }
+            s += "</g>";
+        });
+        $("gk-tree").innerHTML = s + "</svg>";
+        var e = $("gk-treeexpl");
+        e.className = "gk-expl" + (k === S.huff.steps.length ? " gk-done" : "");
+        if (!S.huff.steps.length) { e.innerHTML = "Nur ein einziges Zeichen: Es erhält das Codewort 0."; return; }
+        if (k === 0) { e.innerHTML = "Start: jedes Zeichen ist ein eigener Knoten mit seiner Häufigkeit. Als Nächstes werden die beiden seltensten (gelb umrandet) zusammengefasst."; }
+        else if (k < S.huff.steps.length) {
+            e.innerHTML = "Schritt " + k + ": " + cur.a.w + " + " + cur.b.w + " = <strong>" + cur.p.w + "</strong> (neuer Knoten gelb). Als Nächstes: die beiden seltensten verbleibenden Knoten (gelb umrandet).";
+        } else { e.innerHTML = "Fertig: Ein einziger Baum. Codewort eines Zeichens = Beschriftung des Weges von der Wurzel zum Blatt (links 0, rechts 1)."; }
+    }
+
+    /* ---------- Decodieren ---------- */
+    $("gk-decfill").addEventListener("click", function () { if (S && S.enc) { $("gk-decbits").value = S.enc.bits; $("gk-decgo").click(); } });
+    $("gk-decgo").addEventListener("click", function () {
+        if (!S) { return; }
+        var d = K.decodeWith($("gk-decbits").value, table());
+        $("gk-decerr").textContent = d.err || "";
+        $("gk-decbitsout").innerHTML = d.parts && d.parts.length ? segHTML(d.parts, -1) : "";
+        $("gk-decout").innerHTML = d.text !== undefined ? "Text: <strong class='gk-mono'>" + esc(d.text) + "</strong>" +
+            " <span class='gk-small'>(Man liest Bit für Bit, bis ein Codewort vollständig ist – wegen der Präfixfreiheit ist das immer eindeutig.)</span>" : "";
+    });
+
+    run();
+})();
+</script>
+</body>
+</html>

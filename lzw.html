@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="de">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>GdI – LZW-Komprimierung</title>
+    <link rel="stylesheet" href="assets/style.css">
+    <style>
+        #gk .gk-chip.gk-found {background: #dbe7fd; border-color: #3367d6; font-weight: 700;}
+        #gk .gk-chip.gk-next {background: #fde2cf; border-color: #d9822b; font-weight: 700;}
+        #gk .gk-chip.gk-done {background: #eef8ee; border-color: #9fcf9f;}
+        #gk .gk-dict {display: flex; flex-wrap: wrap; gap: 4px; font-family: ui-monospace, Consolas, monospace; font-size: 0.92em;}
+        #gk .gk-dict span {border: 1px solid #ccc; border-radius: 5px; padding: 1px 6px; background: #fff;}
+        #gk .gk-dict span.gk-newe {background: #fff3c4; border-color: #e0a800; font-weight: 700;}
+        #gk .gk-dict span.gk-used {background: #dbe7fd; border-color: #3367d6;}
+        #gk td.gk-sp {color: #b3361f; font-weight: 700;}
+    </style>
+</head>
+<body>
+<div id="gk">
+    <h2>LZW-Komprimierung (Lempel, Ziv, Welch)</h2>
+    <p class="gk-small">
+        Wörterbuchbasiert: Zeichenketten, die schon einmal vorkamen, werden durch ein Kürzel (einen Index im
+        Lexikon) ersetzt. Am Anfang enthält das Lexikon die 256 Einzelzeichen (Codes 0–255), neue Einträge bekommen die
+        Codes 256, 257, … bis höchstens 4095 (12 Bit). Das Lexikon wird nicht mitgespeichert – der Decodierer baut es
+        beim Lesen genauso wieder auf.
+    </p>
+
+    <div class="gk-tabs" role="tablist">
+        <button type="button" role="tab" aria-selected="true" data-tab="enc">Codieren</button>
+        <button type="button" role="tab" aria-selected="false" data-tab="dec">Decodieren</button>
+    </div>
+
+    <!-- ================= Codieren ================= -->
+    <section id="gk-tab-enc">
+        <div class="gk-bar">
+            <label for="gk-in">Text:</label>
+            <input type="text" id="gk-in" style="flex:1 1 300px" value="tatatatü tatata">
+            <button type="button" class="gk-primary" id="gk-go">Codieren</button>
+            <span class="gk-small">Beispiele:</span>
+            <span id="gk-ex" class="gk-bar"></span>
+        </div>
+        <div id="gk-err" class="gk-err"></div>
+        <div class="gk-info gk-small">
+            <strong>Ablauf:</strong> Man verlängert das aktuelle Muster Zeichen für Zeichen, solange es im Lexikon steht.
+            Sobald ein Muster entsteht, das <em>nicht</em> im Lexikon steht: Code für das Muster ohne das letzte Zeichen
+            ausgeben, das neue (längere) Muster ins Lexikon eintragen und mit dem letzten Zeichen neu beginnen.
+            Einzelne Zeichen werden in der Tabelle direkt angegeben, längere Muster als Code wie <code>&lt;256&gt;</code>.
+        </div>
+        <div class="gk-bar" id="gk-encplayer"></div>
+        <div class="gk-panel">
+            <div class="gk-chips" id="gk-chips"></div>
+            <div class="gk-small">
+                <span class="gk-chip gk-found">blau</span> = gefundenes Muster ·
+                <span class="gk-chip gk-next">orange</span> = Zeichen, mit dem das Muster nicht mehr im Lexikon steht
+            </div>
+            <div class="gk-expl" id="gk-encexpl"></div>
+        </div>
+        <div class="gk-cols">
+            <div style="flex:0 1 auto; min-width:0">
+                <h4>Tabelle</h4>
+                <table class="gk-tab" id="gk-enctab"></table>
+            </div>
+            <div class="gk-col">
+                <h4>Neue Lexikoneinträge</h4>
+                <div class="gk-dict" id="gk-dict"></div>
+                <h4>Ausgabe</h4>
+                <div class="gk-mono" id="gk-out" style="word-break:break-word"></div>
+                <div class="gk-stats" id="gk-stats"></div>
+            </div>
+        </div>
+    </section>
+
+    <!-- ================= Decodieren ================= -->
+    <section id="gk-tab-dec" hidden>
+        <p class="gk-small">
+            Codefolge eingeben: einzelne Zeichen direkt, Codes ab 256 in spitzen Klammern, getrennt durch Leerzeichen,
+            z. B. <code>t a &lt;256&gt; &lt;258&gt;</code>. Ein Leerzeichen als Zeichen schreiben Sie als <code>␣</code>.
+            Alternativ nur Zahlen, z. B. <code>116 97 256 258</code>.
+        </p>
+        <div class="gk-bar">
+            <input type="text" id="gk-codes" style="flex:1 1 320px" value="t a &lt;256&gt; &lt;258&gt; ü ␣ &lt;258&gt; &lt;257&gt; a">
+            <button type="button" class="gk-primary" id="gk-dgo">Decodieren</button>
+            <button type="button" id="gk-dfill">Ausgabe vom Codieren übernehmen</button>
+        </div>
+        <div id="gk-derr" class="gk-err"></div>
+        <div class="gk-info gk-small">
+            <strong>Ablauf:</strong> Den ersten Code ausgeben. Für jeden weiteren Code: Steht er schon im Lexikon, wird sein
+            Muster ausgegeben und <em>vorheriges Muster + erstes Zeichen des aktuellen Musters</em> eingetragen.
+            <strong>Sonderfall:</strong> Steht der Code noch nicht im Lexikon (er wird gerade erst erzeugt), lautet das Muster
+            <em>vorheriges Muster + dessen erstes Zeichen</em>.
+        </div>
+        <div class="gk-bar" id="gk-decplayer"></div>
+        <div class="gk-cols">
+            <div style="flex:0 1 auto; min-width:0">
+                <table class="gk-tab" id="gk-dectab"></table>
+            </div>
+            <div class="gk-col">
+                <h4>Rekonstruierter Text</h4>
+                <div class="gk-chips" id="gk-dtext"></div>
+                <div class="gk-expl" id="gk-decexpl"></div>
+            </div>
+        </div>
+    </section>
+</div>
+
+<script src="assets/kern.js"></script>
+<script src="assets/player.js"></script>
+<script>
+(function () {
+    "use strict";
+    var K = window.GdiKern;
+    function $(id) { return document.getElementById(id); }
+    function esc(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
+    function vis(s) { return esc(String(s).replace(/ /g, "␣")); }
+    function tok(code) { return esc(K.lzwToken(code)); }
+
+    document.querySelectorAll("[data-tab]").forEach(function (b) {
+        b.addEventListener("click", function () {
+            document.querySelectorAll("[data-tab]").forEach(function (x) { x.setAttribute("aria-selected", x === b ? "true" : "false"); });
+            $("gk-tab-enc").hidden = b.dataset.tab !== "enc";
+            $("gk-tab-dec").hidden = b.dataset.tab !== "dec";
+        });
+    });
+
+    /* ================= Codieren ================= */
+    var E = null;
+    ["tatatatü tatata", "abrakadabra abrakadabra", "ananasbanane", "aaaaaaaaaa", "ottos mops kotzt", "abcabcabcabcabc"].forEach(function (w) {
+        var b = document.createElement("button");
+        b.type = "button"; b.textContent = w;
+        b.addEventListener("click", function () { $("gk-in").value = w; encode(); });
+        $("gk-ex").appendChild(b);
+    });
+    var encPlayer = GdiPlayer({root: $("gk-encplayer"), onShow: showEnc});
+    $("gk-go").addEventListener("click", encode);
+    $("gk-in").addEventListener("keydown", function (e) { if (e.key === "Enter") { encode(); } });
+
+    function encode() {
+        var t = $("gk-in").value;
+        $("gk-err").textContent = "";
+        if (t.length > 300) { $("gk-err").textContent = "Bitte höchstens 300 Zeichen eingeben."; return; }
+        var r = K.lzwEncode(t);
+        if (r.err) { $("gk-err").textContent = r.err; E = null; encPlayer.load(0); return; }
+        E = {text: K.chars(t), rows: r.rows, codes: r.codes};
+        encPlayer.load(E.rows.length);
+    }
+    function showEnc(k) {
+        if (!E) { return; }
+        var row = k ? E.rows[k - 1] : null, i;
+        var doneUpTo = row ? row.pos : 0;
+        $("gk-chips").innerHTML = E.text.map(function (c, idx) {
+            var cls = "";
+            if (row) {
+                if (idx >= row.pos && idx < row.pos + row.len) { cls = "gk-found"; }
+                else if (row.entry && idx === row.pos + row.len) { cls = "gk-next"; }
+                else if (idx < doneUpTo) { cls = "gk-done"; }
+            }
+            return "<span class='gk-chip " + cls + "'>" + vis(c) + "</span>";
+        }).join("");
+        var h = "<tr><th>gefunden</th><th>Ausgabe</th><th>neuer Eintrag</th></tr>";
+        for (i = 0; i < k; i++) {
+            var r = E.rows[i];
+            h += "<tr class='" + (i === k - 1 ? "gk-cur gk-new" : "") + "'><td class='gk-m'>" + vis(r.found) + "</td><td class='gk-m'>" + tok(r.code) +
+                "</td><td class='gk-m'>" + (r.entry ? r.entry.code + ": " + vis(r.entry.str) : "–") + "</td></tr>";
+        }
+        $("gk-enctab").innerHTML = h;
+        var d = "";
+        for (i = 0; i < k; i++) {
+            var en = E.rows[i].entry;
+            if (en) { d += "<span class='" + (i === k - 1 ? "gk-newe" : (row && row.code === en.code ? "gk-used" : "")) + "'>" + en.code + ": " + vis(en.str) + "</span>"; }
+        }
+        $("gk-dict").innerHTML = d || "<span class='gk-small' style='border:none;background:none'>(noch keine – nur die 256 Startzeichen)</span>";
+        $("gk-out").innerHTML = E.codes.slice(0, k).map(tok).join(" ") || "<span class='gk-small'>(noch leer)</span>";
+        var e = $("gk-encexpl");
+        e.className = "gk-expl" + (k === E.rows.length ? " gk-done" : "");
+        if (!row) {
+            e.innerHTML = E.text.length ? "Das Muster ist anfangs leer. Es wird so lange um das nächste Zeichen verlängert, wie es im Lexikon steht." : "Kein Text.";
+        } else if (row.last) {
+            e.innerHTML = "Der Text ist zu Ende: Das restliche Muster <code>" + vis(row.found) + "</code> wird als " + tok(row.code) + " ausgegeben. Kein neuer Eintrag.";
+        } else {
+            var nxt = E.text[row.pos + row.len];
+            e.innerHTML = "<code>" + vis(row.found) + "</code> steht im Lexikon, <code>" + vis(row.found + nxt) + "</code> aber nicht. " +
+                "Ausgabe: " + tok(row.code) + (row.code >= 256 ? " (Code von „" + vis(row.found) + "“)" : "") +
+                (row.entry ? ", neuer Eintrag " + row.entry.code + ": <code>" + vis(row.entry.str) + "</code>" : " (Lexikon voll, kein neuer Eintrag)") +
+                ". Weiter mit dem Muster <code>" + vis(nxt) + "</code>.";
+        }
+        if (k === E.rows.length) {
+            var inBits = E.text.length * 8, outBits = E.codes.length * 12;
+            $("gk-stats").innerHTML = "<div class='gk-stat'>Eingabe<b>" + E.text.length + " Zeichen · " + inBits + " Bit</b><span class='gk-small'>8 Bit je Zeichen</span></div>" +
+                "<div class='gk-stat " + (outBits < inBits ? "gk-best" : "") + "'>Ausgabe<b>" + E.codes.length + " Codes · " + outBits + " Bit</b><span class='gk-small'>12 Bit je Code</span></div>";
+        } else { $("gk-stats").innerHTML = ""; }
+    }
+
+    /* ================= Decodieren ================= */
+    var D = null;
+    var decPlayer = GdiPlayer({root: $("gk-decplayer"), onShow: showDec});
+    $("gk-dgo").addEventListener("click", decode);
+    $("gk-codes").addEventListener("keydown", function (e) { if (e.key === "Enter") { decode(); } });
+    $("gk-dfill").addEventListener("click", function () { if (E) { $("gk-codes").value = K.lzwFormat(E.codes); decode(); } });
+    function decode() {
+        $("gk-derr").textContent = "";
+        var p = K.lzwParse($("gk-codes").value);
+        if (p.err) { $("gk-derr").textContent = p.err; D = null; decPlayer.load(0); return; }
+        var r = K.lzwDecode(p.codes);
+        if (r.err) { $("gk-derr").textContent = r.err; }
+        D = {rows: r.rows || []};
+        decPlayer.load(D.rows.length);
+    }
+    function showDec(k) {
+        if (!D) { return; }
+        var h = "<tr><th>Code</th><th>Ausgabe</th><th>neuer Eintrag</th><th></th></tr>", i, text = "";
+        for (i = 0; i < k; i++) {
+            var r = D.rows[i];
+            text += r.out;
+            h += "<tr class='" + (i === k - 1 ? "gk-cur gk-new" : "") + "'><td class='gk-m'>" + tok(r.code) + "</td><td class='gk-m'>" + vis(r.out) +
+                "</td><td class='gk-m'>" + (r.entry ? r.entry.code + ": " + vis(r.entry.str) : "–") + "</td><td class='" + (r.special ? "gk-sp" : "") + "'>" + (r.special ? "Sonderfall" : "") + "</td></tr>";
+        }
+        $("gk-dectab").innerHTML = h;
+        $("gk-dtext").innerHTML = K.chars(text).map(function (c) { return "<span class='gk-chip gk-out'>" + vis(c) + "</span>"; }).join("");
+        var e = $("gk-decexpl"), row = k ? D.rows[k - 1] : null, prev = k > 1 ? D.rows[k - 2] : null;
+        e.className = "gk-expl" + (k === D.rows.length && k ? " gk-done" : "");
+        if (!row) { e.innerHTML = "Das Lexikon enthält am Anfang nur die 256 Einzelzeichen."; }
+        else if (!prev) { e.innerHTML = "Der erste Code ist immer ein einzelnes Zeichen: Ausgabe <code>" + vis(row.out) + "</code>, noch kein neuer Eintrag."; }
+        else if (row.special) {
+            e.innerHTML = "Sonderfall: " + tok(row.code) + " steht noch nicht im Lexikon – er wird gerade erst erzeugt. Sein Muster muss " +
+                "vorheriges Muster <code>" + vis(prev.out) + "</code> + dessen erstes Zeichen <code>" + vis(prev.out.charAt(0)) + "</code> = <code>" + vis(row.out) + "</code> sein.";
+        } else {
+            e.innerHTML = tok(row.code) + " steht im Lexikon: Ausgabe <code>" + vis(row.out) + "</code>. Neuer Eintrag: vorheriges Muster <code>" + vis(prev.out) +
+                "</code> + erstes Zeichen <code>" + vis(row.out.charAt(0)) + "</code>" + (row.entry ? " = " + row.entry.code + ": <code>" + vis(row.entry.str) + "</code>." : ".");
+        }
+        if (k === D.rows.length && k) { e.innerHTML += "<br><strong>Text:</strong> <span class='gk-mono'>" + vis(text) + "</span>"; }
+    }
+
+    encode();
+    decode();
+})();
+</script>
+</body>
+</html>

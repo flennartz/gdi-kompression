@@ -1,0 +1,107 @@
+/* GdI – Kompression: gemeinsames Aussehen der Simulatoren (gemeinfrei, The Unlicense) */
+body {margin: 0; padding: 16px; background: #fff;}
+
+#gk {
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    line-height: 1.45;
+    max-width: 1920px;
+    border: 1px solid #bbb;
+    border-radius: 14px;
+    padding: 16px 18px;
+    background: #fff;
+    color: #222;
+}
+#gk h2 {margin: 0 0 0.3em;}
+#gk h3 {margin: 1.1em 0 0.5em; padding-bottom: 3px; border-bottom: 2px solid #ddd;}
+#gk h4 {margin: 0.6em 0 0.3em;}
+#gk p {margin: 0.4em 0;}
+#gk a {color: #2559b8;}
+
+#gk .gk-note, #gk .gk-good, #gk .gk-warning, #gk .gk-error, #gk .gk-info {
+    padding: 7px 10px; margin: 8px 0; border-left: 5px solid #777; background: #f5f5f5; border-radius: 3px;
+}
+#gk .gk-good {background: #eef8ee; border-left-color: #5d9f5d;}
+#gk .gk-warning {background: #fff8e8; border-left-color: #c9952f;}
+#gk .gk-error {background: #fdeeee; border-left-color: #c0392b;}
+#gk .gk-info {background: #eef3fd; border-left-color: #3367d6;}
+#gk .gk-note ul, #gk .gk-info ul {margin: 2px 0; padding-left: 22px;}
+
+#gk code, #gk .gk-mono {font-family: ui-monospace, SFMono-Regular, Consolas, monospace;}
+#gk code {background: #eee; padding: 1px 5px; border-radius: 4px;}
+#gk .gk-small {font-size: 0.9em; color: #555;}
+
+#gk button {
+    padding: 5px 10px; border-radius: 7px; border: 1px solid #999; cursor: pointer; background: #f3f3f3;
+    margin: 0; font-size: 0.93em; color: #222;
+}
+#gk button:hover {background: #e8e8e8;}
+#gk button:disabled {cursor: default; opacity: 0.45;}
+#gk button[aria-pressed="true"] {background: #dbe7fd; border-color: #3367d6; color: #1a3f8f; font-weight: 600;}
+#gk button.gk-primary {background: #3367d6; border-color: #3367d6; color: #fff;}
+#gk button.gk-primary:hover {background: #2a58b8;}
+#gk select, #gk input[type="text"], #gk input[type="number"] {
+    padding: 5px 8px; border: 1px solid #aaa; border-radius: 7px; font-size: 1em; background: #fff;
+}
+#gk input[type="text"], #gk input[type="number"] {font-family: ui-monospace, SFMono-Regular, Consolas, monospace;}
+#gk input[type="number"] {width: 5em;}
+#gk textarea {
+    box-sizing: border-box; width: 100%; padding: 8px; border: 1px solid #aaa; border-radius: 7px;
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 0.95em; resize: vertical;
+}
+
+#gk .gk-bar {display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0;}
+#gk .gk-sep {display: inline-block; width: 1px; height: 24px; background: #ccc; margin: 0 6px;}
+#gk .gk-cols {display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start;}
+#gk .gk-col {flex: 1 1 360px; min-width: 0;}
+#gk .gk-panel {border: 1px solid #ddd; border-radius: 10px; padding: 10px 12px; background: #fafafa; margin: 8px 0;}
+
+/* Reiter */
+#gk .gk-tabs {display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 2px solid #ddd; margin: 10px 0 8px;}
+#gk .gk-tabs button {border-radius: 8px 8px 0 0; border-bottom: none; background: #f3f3f3;}
+#gk .gk-tabs button[aria-selected="true"] {background: #fff; border-color: #3367d6; color: #1a3f8f; font-weight: 600; position: relative; top: 2px; border-bottom: 2px solid #fff;}
+
+/* Tabellen */
+#gk table.gk-tab {border-collapse: collapse; margin: 4px 0;}
+#gk table.gk-tab th, #gk table.gk-tab td {border: 1px solid #ccc; padding: 3px 8px; text-align: left; vertical-align: middle;}
+#gk table.gk-tab th {background: #f3f3f3; font-size: 0.92em;}
+#gk table.gk-tab td.gk-c {text-align: center;}
+#gk table.gk-tab td.gk-r {text-align: right;}
+#gk table.gk-tab td.gk-m {font-family: ui-monospace, SFMono-Regular, Consolas, monospace;}
+#gk table.gk-tab tr.gk-cur td {background: #fff3c4;}
+#gk table.gk-tab tr.gk-done td {background: #fff;}
+#gk table.gk-tab tr.gk-new td {animation: gk-in 0.45s ease-out;}
+@keyframes gk-in {from {background: #fff3c4; opacity: 0.2;} to {opacity: 1;}}
+
+/* Byte-/Zeichen-Kacheln */
+#gk .gk-chips {display: flex; flex-wrap: wrap; gap: 3px; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; margin: 4px 0;}
+#gk .gk-chip {
+    display: inline-block; min-width: 1.6em; text-align: center; padding: 2px 4px; border: 1px solid #ccc;
+    border-radius: 5px; background: #fff; transition: background 0.25s, border-color 0.25s;
+}
+#gk .gk-chip.gk-hl {background: #fff3c4; border-color: #e0a800; font-weight: 700;}
+#gk .gk-chip.gk-out {background: #dff2df; border-color: #5d9f5d;}
+#gk .gk-chip.gk-outnew {background: #b9e4b9; border-color: #2e7d32; font-weight: 700; animation: gk-pop 0.45s ease-out;}
+#gk .gk-chip.gk-mark {color: #b3361f; font-weight: 700;}
+#gk .gk-chip.gk-dim {opacity: 0.45;}
+@keyframes gk-pop {0% {transform: scale(1.35);} 100% {transform: scale(1);} }
+
+#gk .gk-expl {margin-top: 8px; padding: 8px 12px; border-left: 5px solid #3367d6; background: #eef3fd; border-radius: 4px; min-height: 1.4em;}
+#gk .gk-expl.gk-done {border-left-color: #5d9f5d; background: #eef8ee;}
+#gk .gk-stats {display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0;}
+#gk .gk-stat {border: 1px solid #ccc; border-radius: 8px; padding: 6px 10px; background: #fff; min-width: 120px;}
+#gk .gk-stat b {display: block; font-size: 1.15em;}
+#gk .gk-stat.gk-best {border-color: #5d9f5d; background: #eef8ee;}
+#gk .gk-progress {color: #555; font-size: 0.9em;}
+#gk .gk-err {color: #b3361f; font-weight: 600;}
+
+/* Bitstrom */
+#gk .gk-bits {display: flex; flex-wrap: wrap; gap: 2px 3px; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; margin: 6px 0;}
+#gk .gk-seg {display: inline-flex; flex-direction: column; align-items: center; border-radius: 5px; padding: 1px 3px; border: 1px solid transparent;}
+#gk .gk-seg span.gk-b {letter-spacing: 1px;}
+#gk .gk-seg span.gk-l {font-size: 0.75em; color: #555;}
+#gk .gk-seg.gk-hl {border-color: #e0a800; box-shadow: 0 0 0 2px #fff3c4;}
+
+@media (max-width: 600px) {
+    body {padding: 6px;}
+    #gk {padding: 10px;}
+}

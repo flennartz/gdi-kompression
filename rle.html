@@ -1,0 +1,386 @@
+<!doctype html>
+<html lang="de">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>GdI – Lauflängencodierung</title>
+    <link rel="stylesheet" href="assets/style.css">
+    <style>
+        #gk .gk-grid {display: inline-grid; gap: 1px; background: #bbb; border: 1px solid #999; user-select: none; touch-action: none;}
+        #gk .gk-px {width: 20px; height: 20px; background: #fff; cursor: pointer;}
+        #gk .gk-px.gk-b {background: #111;}
+        #gk .gk-grid.gk-ro .gk-px {cursor: default;}
+        #gk .gk-grid .gk-px.gk-rowhl {box-shadow: inset 0 0 0 2px #e0a800;}
+        #gk .gk-grid.gk-small .gk-px {width: 12px; height: 12px;}
+        #gk .gk-run {display: inline-flex; align-items: center; gap: 3px; margin: 1px 4px 1px 0; font-family: ui-monospace, Consolas, monospace;}
+        #gk .gk-sw {display: inline-block; width: 11px; height: 11px; border: 1px solid #777;}
+        #gk .gk-sw.gk-w {background: #fff;} #gk .gk-sw.gk-k {background: #111;}
+        #gk table.gk-rows td {padding: 1px 8px;}
+        #gk table.gk-rows tr.gk-cur td {background: #fff3c4;}
+        #gk .gk-merged {font-family: ui-monospace, Consolas, monospace; word-break: break-word;}
+    </style>
+</head>
+<body>
+<div id="gk">
+    <h2>Lauflängencodierung (RLE)</h2>
+    <p class="gk-small">
+        Idee: Folgen gleicher Werte (Läufe) werden nicht einzeln gespeichert, sondern als <em>Anzahl</em> und
+        <em>Wert</em>. Das ist verlustfrei und besonders wirksam, wenn sich Werte oft wiederholen.
+    </p>
+
+    <div class="gk-tabs" role="tablist">
+        <button type="button" role="tab" aria-selected="true" data-tab="bytes">Bytefolge</button>
+        <button type="button" role="tab" aria-selected="false" data-tab="bild">Schwarz-Weiß-Bild</button>
+    </div>
+
+    <!-- ================= Bytefolge ================= -->
+    <section id="gk-tab-bytes">
+        <div class="gk-info">
+            <strong>Byte-Paare:</strong> Jeder Lauf wird als <code>Anzahl Wert</code> gespeichert, z. B. vier mal
+            <code>2a</code> → <code>04 2a</code>. Die Anzahl <code>00</code> wäre unsinnig und steht deshalb für 256;
+            längere Läufe werden aufgeteilt.<br>
+            <strong>Markerbyte <code>ff</code>:</strong> Nur lange Läufe werden als <code>ff Anzahl Wert</code>
+            gespeichert, einzelne Werte direkt. Der Wert <code>ff</code> selbst wird verdoppelt (<code>ff ff</code>),
+            damit er nicht als Marker missverstanden wird.
+        </div>
+        <div class="gk-bar">
+            <span>Verfahren:</span>
+            <button type="button" data-mode="pairs" aria-pressed="true">Byte-Paare</button>
+            <button type="button" data-mode="marker" aria-pressed="false">Markerbyte ff</button>
+            <span class="gk-sep"></span>
+            <span>Richtung:</span>
+            <button type="button" data-dir="enc" aria-pressed="true">Codieren</button>
+            <button type="button" data-dir="dec" aria-pressed="false">Decodieren</button>
+            <span id="gk-minwrap"><span class="gk-sep"></span>
+                <label>Lauf ab Länge <select id="gk-min"><option>2</option><option selected>3</option><option>4</option></select> mit Marker</label></span>
+        </div>
+        <label for="gk-hexin" id="gk-hexlab">Bytefolge (hexadezimal, durch Leerzeichen getrennt):</label>
+        <textarea id="gk-hexin" rows="3" spellcheck="false"></textarea>
+        <div class="gk-bar">
+            <button type="button" class="gk-primary" id="gk-hexgo">Start</button>
+            <span class="gk-small">Beispiele:</span>
+            <span id="gk-hexex" class="gk-bar"></span>
+        </div>
+        <div id="gk-hexerr" class="gk-err"></div>
+        <div class="gk-bar" id="gk-hexplayer"></div>
+        <div class="gk-panel">
+            <h4 id="gk-inlab">Eingabe</h4>
+            <div class="gk-chips" id="gk-inchips"></div>
+            <h4 id="gk-outlab">Ausgabe</h4>
+            <div class="gk-chips" id="gk-outchips"></div>
+            <div class="gk-expl" id="gk-hexexpl"></div>
+        </div>
+        <div class="gk-stats" id="gk-hexstats"></div>
+        <details>
+            <summary>Alle Schritte als Tabelle</summary>
+            <table class="gk-tab" id="gk-hextab"></table>
+        </details>
+    </section>
+
+    <!-- ================= Schwarz-Weiß-Bild ================= -->
+    <section id="gk-tab-bild" hidden>
+        <div class="gk-info">
+            Bei Bildern mit nur zwei Farben genügen die Lauflängen allein: Die Farben wechseln sich ab. Vereinbarung:
+            Jede Zeile bzw. das ganze Bild beginnt mit <strong>Weiß</strong> – beginnt es mit Schwarz, steht vorne eine
+            <strong>0</strong>. Beim <strong>Verschmelzen</strong> wird das Bild Zeile für Zeile als eine lange Folge
+            gelesen, sodass Läufe über das Zeilenende hinweg weiterzählen.
+        </div>
+        <div class="gk-bar">
+            <label>Breite <input type="number" id="gk-w" min="2" max="24" value="12"></label>
+            <label>Höhe <input type="number" id="gk-h" min="1" max="24" value="10"></label>
+            <button type="button" id="gk-resize">Größe übernehmen</button>
+            <span class="gk-sep"></span>
+            <span class="gk-small">Vorlagen:</span>
+            <span id="gk-tpl" class="gk-bar"></span>
+            <button type="button" id="gk-clear">Leeren</button>
+            <button type="button" id="gk-invert">Invertieren</button>
+        </div>
+        <p class="gk-small">Klicken oder ziehen Sie über die Felder, um Pixel schwarz bzw. weiß zu färben.</p>
+        <div class="gk-cols">
+            <div style="flex:0 0 auto">
+                <div id="gk-grid" class="gk-grid"></div>
+            </div>
+            <div class="gk-col">
+                <div class="gk-bar" id="gk-bwplayer"></div>
+                <h4>Zeilen abtasten</h4>
+                <table class="gk-tab gk-rows" id="gk-rowtab"></table>
+                <h4>Lauflängen verschmelzen</h4>
+                <div class="gk-merged" id="gk-merged"></div>
+                <div class="gk-expl" id="gk-bwexpl"></div>
+                <div class="gk-stats" id="gk-bwstats"></div>
+            </div>
+        </div>
+        <h3>Decodieren</h3>
+        <p class="gk-small">Geben Sie verschmolzene Lauflängen (beginnend mit Weiß) und die Bildbreite ein.</p>
+        <div class="gk-bar">
+            <input type="text" id="gk-dec-runs" style="flex:1 1 320px" value="2, 4, 3, 1, 4, 1, 1, 1, 1, 1, 2, 1, 1, 2, 6, 2, 1, 4, 1, 1, 1, 1, 4, 1, 3, 4, 2">
+            <label>Breite <input type="number" id="gk-dec-w" min="1" max="64" value="8"></label>
+            <button type="button" class="gk-primary" id="gk-dec-go">Bild rekonstruieren</button>
+            <button type="button" id="gk-dec-load">In den Editor übernehmen</button>
+        </div>
+        <div id="gk-dec-err" class="gk-err"></div>
+        <div id="gk-dec-grid" class="gk-grid gk-ro gk-small"></div>
+    </section>
+</div>
+
+<script src="assets/kern.js"></script>
+<script src="assets/player.js"></script>
+<script>
+(function () {
+    "use strict";
+    var K = window.GdiKern;
+    function $(id) { return document.getElementById(id); }
+    function esc(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
+
+    /* ---------- Reiter ---------- */
+    document.querySelectorAll("[data-tab]").forEach(function (b) {
+        b.addEventListener("click", function () {
+            document.querySelectorAll("[data-tab]").forEach(function (x) { x.setAttribute("aria-selected", x === b ? "true" : "false"); });
+            $("gk-tab-bytes").hidden = b.dataset.tab !== "bytes";
+            $("gk-tab-bild").hidden = b.dataset.tab !== "bild";
+        });
+    });
+
+    /* =================== Bytefolge =================== */
+    var mode = "pairs", dir = "enc", R = null;
+    var EX = [
+        {t: "Messwerte", s: "07 07 07 07 2a 2a 00 00 00 00 00 1c 1c 1c 1c 1c 1c 1c 09"},
+        {t: "mit ff", s: "3c 3c 3c ff 41 41 41 41 ff ff ff ff 12"},
+        {t: "Text AAAABBBCCD", s: "41 41 41 41 42 42 42 43 43 44"},
+        {t: "Bildzeile", s: Array(40).fill("00").concat(Array(6).fill("c8"), Array(20).fill("00")).join(" ")},
+        {t: "300 × 00", s: Array(300).fill("00").join(" ")},
+        {t: "ungünstig", s: "01 02 03 04 05 06 07 08"}
+    ];
+    EX.forEach(function (e) {
+        var b = document.createElement("button");
+        b.type = "button"; b.textContent = e.t;
+        b.addEventListener("click", function () { setDir("enc"); $("gk-hexin").value = e.s; run(); });
+        $("gk-hexex").appendChild(b);
+    });
+    $("gk-hexin").value = EX[0].s;
+
+    function setMode(m) {
+        mode = m;
+        document.querySelectorAll("[data-mode]").forEach(function (x) { x.setAttribute("aria-pressed", x.dataset.mode === m ? "true" : "false"); });
+        $("gk-minwrap").style.display = m === "marker" ? "" : "none";
+    }
+    function setDir(d) {
+        dir = d;
+        document.querySelectorAll("[data-dir]").forEach(function (x) { x.setAttribute("aria-pressed", x.dataset.dir === d ? "true" : "false"); });
+        $("gk-hexlab").textContent = d === "enc" ? "Bytefolge (hexadezimal, durch Leerzeichen getrennt):" : "Komprimierte Bytefolge (hexadezimal):";
+    }
+    document.querySelectorAll("[data-mode]").forEach(function (b) { b.addEventListener("click", function () { setMode(b.dataset.mode); run(); }); });
+    document.querySelectorAll("[data-dir]").forEach(function (b) {
+        b.addEventListener("click", function () {
+            if (b.dataset.dir === dir) { return; }
+            // Beim Umschalten das bisherige Ergebnis als neue Eingabe übernehmen
+            if (R && !R.err) { $("gk-hexin").value = K.toHex(R.out); }
+            setDir(b.dataset.dir); run();
+        });
+    });
+    $("gk-min").addEventListener("change", run);
+    $("gk-hexgo").addEventListener("click", run);
+
+    var hexPlayer = GdiPlayer({root: $("gk-hexplayer"), onShow: showHex});
+
+    function run() {
+        var p = K.parseHex($("gk-hexin").value);
+        $("gk-hexerr").textContent = "";
+        if (p.err) { $("gk-hexerr").textContent = p.err; R = null; hexPlayer.load(0); return; }
+        var min = +$("gk-min").value;
+        if (dir === "enc") { R = mode === "pairs" ? K.rlePairsEncode(p.bytes) : K.rleMarkerEncode(p.bytes, min); }
+        else { R = mode === "pairs" ? K.rlePairsDecode(p.bytes) : K.rleMarkerDecode(p.bytes); }
+        if (R.err) { $("gk-hexerr").textContent = R.err; hexPlayer.load(0); return; }
+        R.input = p.bytes;
+        buildTable();
+        hexPlayer.load(R.steps.length);
+    }
+
+    function chipsHTML(bytes, cls) {
+        return bytes.map(function (b, i) { return "<span class='gk-chip " + (cls[i] || "") + "'>" + K.hex2(b) + "</span>"; }).join("");
+    }
+    function showHex(k, animate) {
+        if (!R || R.err) {
+            ["gk-inchips", "gk-outchips", "gk-hexexpl", "gk-hexstats"].forEach(function (id) { $(id).innerHTML = ""; });
+            return;
+        }
+        var enc = dir === "enc";
+        $("gk-inlab").textContent = (enc ? "Eingabe" : "Komprimierte Eingabe") + " (" + R.input.length + " Byte)";
+        $("gk-outlab").textContent = (enc ? "Komprimierte Ausgabe" : "Entpackte Ausgabe") + (k === R.steps.length ? " (" + R.out.length + " Byte)" : "");
+        var st = k > 0 ? R.steps[k - 1] : null;
+        var inCls = [], outCls = [], i, outLen = 0;
+        if (st) { outLen = st.outStart + st.out.length; }
+        if (st) {
+            var a = enc ? st.start : st.inStart, l = enc ? st.len : st.inLen;
+            for (i = 0; i < R.input.length; i++) {
+                if (i >= a && i < a + l) { inCls[i] = "gk-hl"; } else if (i >= a + l) { inCls[i] = "gk-dim"; }
+            }
+        }
+        var shown = R.out.slice(0, outLen);
+        for (i = 0; i < shown.length; i++) {
+            var isNew = st && i >= st.outStart;
+            outCls[i] = isNew ? (animate ? "gk-outnew" : "gk-outnew") : "gk-out";
+            if (mode === "marker" && enc && shown[i] === 255 && isNew && st.out[0] === 255 && i === st.outStart) { outCls[i] += " gk-mark"; }
+        }
+        $("gk-inchips").innerHTML = chipsHTML(R.input, inCls);
+        $("gk-outchips").innerHTML = shown.length ? chipsHTML(shown, outCls) : "<span class='gk-small'>(noch leer)</span>";
+        var e = $("gk-hexexpl");
+        e.className = "gk-expl" + (k === R.steps.length ? " gk-done" : "");
+        if (!st) {
+            e.innerHTML = enc ? "Die Eingabe wird von links nach rechts in Läufe gleicher Bytes zerlegt. Klicken Sie auf „Schritt vor“ oder „Abspielen“."
+                : "Die komprimierte Folge wird von links nach rechts gelesen und wieder entpackt.";
+        } else if (enc) {
+            var v = K.hex2(st.value), piece = K.toHex(st.out);
+            e.innerHTML = "Lauf: " + st.len + "× <code>" + v + "</code> → <code>" + piece + "</code>" + (st.note ? " – " + esc(st.note) : "") +
+                (mode === "pairs" ? " (Anzahl " + K.hex2(st.len % 256) + " = " + st.len + " als Hexzahl, dann der Wert)." : ".");
+        } else {
+            e.innerHTML = "<code>" + K.toHex(R.input.slice(st.inStart, st.inStart + st.inLen)) + "</code> → " + st.out.length + "× <code>" + K.hex2(st.out[0]) + "</code>" + (st.note ? " – " + esc(st.note) : "") + ".";
+        }
+        if (k === R.steps.length) {
+            var before = enc ? R.input.length : R.out.length, after = enc ? R.out.length : R.input.length;
+            e.innerHTML += "<br><strong>Fertig:</strong> " + before + " Byte unkomprimiert, " + after + " Byte komprimiert." +
+                (after > before ? " Hier lohnt sich die Lauflängencodierung nicht – es gibt zu wenige Wiederholungen." : "");
+            stats(before, after);
+        } else { $("gk-hexstats").innerHTML = ""; }
+        var rows = $("gk-hextab").rows;
+        for (i = 1; i < rows.length; i++) { rows[i].className = i === k ? "gk-cur" : ""; }
+    }
+    function stats(before, after) {
+        var pct = before ? Math.round(after / before * 1000) / 10 : 0;
+        $("gk-hexstats").innerHTML =
+            "<div class='gk-stat'>unkomprimiert<b>" + before + " Byte</b></div>" +
+            "<div class='gk-stat " + (after < before ? "gk-best" : "") + "'>komprimiert<b>" + after + " Byte</b></div>" +
+            "<div class='gk-stat'>Verhältnis<b>" + String(pct).replace(".", ",") + " %</b></div>";
+    }
+    function buildTable() {
+        var enc = dir === "enc", h = "<tr><th>Schritt</th><th>" + (enc ? "Lauf in der Eingabe" : "gelesen") + "</th><th>" + (enc ? "Ausgabe" : "entpackt") + "</th><th>Hinweis</th></tr>";
+        R.steps.forEach(function (s, i) {
+            h += "<tr><td class='gk-r'>" + (i + 1) + "</td><td class='gk-m'>" +
+                (enc ? s.len + " × " + K.hex2(s.value) : K.toHex(R.input.slice(s.inStart, s.inStart + s.inLen))) + "</td><td class='gk-m'>" +
+                (enc ? K.toHex(s.out) : s.out.length + " × " + K.hex2(s.out[0])) + "</td><td>" + esc(s.note || "") + "</td></tr>";
+        });
+        $("gk-hextab").innerHTML = h;
+    }
+    setMode("pairs"); setDir("enc"); run();
+
+    /* =================== Schwarz-Weiß-Bild =================== */
+    var W = 12, Hh = 10, grid = [], painting = null;
+    var TPL = {
+        "Herz": ["000000000000", "001100001100", "011110011110", "111111111111", "111111111111", "011111111110", "001111111100", "000111111000", "000011110000", "000001100000"],
+        "Pfeil": ["000001100000", "000011110000", "000111111000", "001111111100", "000001100000", "000001100000", "000001100000", "000001100000", "000001100000", "000000000000"],
+        "Rahmen": ["111111111111", "100000000001", "100000000001", "100000000001", "100000000001", "100000000001", "100000000001", "100000000001", "100000000001", "111111111111"],
+        "Schachbrett": ["101010101010", "010101010101", "101010101010", "010101010101", "101010101010", "010101010101", "101010101010", "010101010101", "101010101010", "010101010101"]
+    };
+    Object.keys(TPL).forEach(function (name) {
+        var b = document.createElement("button");
+        b.type = "button"; b.textContent = name;
+        b.addEventListener("click", function () {
+            var t = TPL[name];
+            W = t[0].length; Hh = t.length; $("gk-w").value = W; $("gk-h").value = Hh;
+            grid = t.map(function (r) { return Array.from(r).map(Number); });
+            drawGrid(); update();
+        });
+        $("gk-tpl").appendChild(b);
+    });
+    function blank() { grid = []; for (var r = 0; r < Hh; r++) { grid.push(new Array(W).fill(0)); } }
+    function drawGrid() {
+        var g = $("gk-grid");
+        g.style.gridTemplateColumns = "repeat(" + W + ", auto)";
+        var h = "";
+        for (var r = 0; r < Hh; r++) { for (var c = 0; c < W; c++) { h += "<div class='gk-px" + (grid[r][c] ? " gk-b" : "") + "' data-r='" + r + "' data-c='" + c + "'></div>"; } }
+        g.innerHTML = h;
+    }
+    function cellAt(ev) {
+        var t = ev.target.closest ? ev.target.closest(".gk-px") : null;
+        if (!t && ev.clientX !== undefined) { var e2 = document.elementFromPoint(ev.clientX, ev.clientY); t = e2 && e2.closest ? e2.closest(".gk-px") : null; }
+        return t && $("gk-grid").contains(t) ? t : null;
+    }
+    function paint(t) {
+        var r = +t.dataset.r, c = +t.dataset.c;
+        if (grid[r][c] !== painting) { grid[r][c] = painting; t.classList.toggle("gk-b", painting === 1); update(); }
+    }
+    $("gk-grid").addEventListener("pointerdown", function (ev) {
+        var t = cellAt(ev); if (!t) { return; }
+        ev.preventDefault();
+        painting = grid[+t.dataset.r][+t.dataset.c] ? 0 : 1;
+        paint(t);
+    });
+    $("gk-grid").addEventListener("pointermove", function (ev) { if (painting === null) { return; } var t = cellAt(ev); if (t) { paint(t); } });
+    window.addEventListener("pointerup", function () { painting = null; });
+    $("gk-resize").addEventListener("click", function () {
+        W = Math.max(2, Math.min(24, +$("gk-w").value || 12)); Hh = Math.max(1, Math.min(24, +$("gk-h").value || 10));
+        $("gk-w").value = W; $("gk-h").value = Hh; blank(); drawGrid(); update();
+    });
+    $("gk-clear").addEventListener("click", function () { blank(); drawGrid(); update(); });
+    $("gk-invert").addEventListener("click", function () { grid = grid.map(function (r) { return r.map(function (v) { return 1 - v; }); }); drawGrid(); update(); });
+
+    var bwPlayer = GdiPlayer({root: $("gk-bwplayer"), onShow: showBW});
+    var BW = null;
+    function update() {
+        BW = {rows: K.bwRowRuns(grid), merged: K.bwMerged(grid)};
+        bwPlayer.load(Hh + 1, true);
+    }
+    function runsHTML(rr) {
+        return rr.map(function (n, i) { return "<span class='gk-run'>" + n + "<span class='gk-sw " + (i % 2 ? "gk-k" : "gk-w") + "'></span></span>"; }).join("");
+    }
+    function showBW(k) {
+        if (!BW) { return; }
+        var h = "<tr><th>Zeile</th><th>Lauflängen (beginnend mit Weiß)</th></tr>";
+        BW.rows.forEach(function (rr, i) {
+            if (i >= k) { return; }
+            h += "<tr class='" + (i === k - 1 && k <= Hh ? "gk-cur" : "") + "'><td class='gk-r'>" + (i + 1) + "</td><td>" + runsHTML(rr) + "</td></tr>";
+        });
+        $("gk-rowtab").innerHTML = h;
+        document.querySelectorAll("#gk-grid .gk-px").forEach(function (p) { p.classList.toggle("gk-rowhl", +p.dataset.r === k - 1 && k <= Hh); });
+        var e = $("gk-bwexpl");
+        if (k <= Hh) {
+            $("gk-merged").innerHTML = "<span class='gk-small'>(erscheint, wenn alle Zeilen abgetastet sind)</span>";
+            $("gk-bwstats").innerHTML = "";
+            e.className = "gk-expl";
+            if (k === 0) { e.innerHTML = "Das Bild wird Zeile für Zeile von links nach rechts abgetastet."; }
+            else {
+                var rr = BW.rows[k - 1];
+                e.innerHTML = "Zeile " + k + ": " + rr.join(", ") + (rr[0] === 0 ? " – die Zeile beginnt mit Schwarz, deshalb steht vorne eine 0 für „null weiße Pixel“." : ".");
+            }
+            return;
+        }
+        $("gk-merged").innerHTML = runsHTML(BW.merged);
+        e.className = "gk-expl gk-done";
+        e.innerHTML = "Verschmolzen: Am Zeilenende wird einfach weitergezählt, z. B. ergeben die weißen Pixel am Ende einer Zeile und am Anfang der nächsten zusammen einen Lauf. " +
+            "Ergebnis: <span class='gk-mono'>" + BW.merged.join(", ") + "</span>";
+        var raw = W * Hh, n = BW.merged.length, maxRun = Math.max.apply(null, BW.merged), bitsPer = Math.max(1, Math.ceil(Math.log2(maxRun + 1)));
+        $("gk-bwstats").innerHTML =
+            "<div class='gk-stat'>unkomprimiert (1 Bit/Pixel)<b>" + raw + " Bit</b></div>" +
+            "<div class='gk-stat'>Anzahl Lauflängen<b>" + n + "</b></div>" +
+            "<div class='gk-stat " + (n * 8 < raw ? "gk-best" : "") + "'>je Lauflänge 1 Byte<b>" + n * 8 + " Bit</b></div>" +
+            "<div class='gk-stat " + (n * bitsPer < raw ? "gk-best" : "") + "'>je Lauflänge " + bitsPer + " Bit<b>" + n * bitsPer + " Bit</b></div>";
+    }
+
+    /* Decodieren */
+    var decGrid = null;
+    $("gk-dec-go").addEventListener("click", function () {
+        var toks = $("gk-dec-runs").value.split(/[\s,;]+/).filter(function (t) { return t !== ""; });
+        $("gk-dec-err").textContent = ""; $("gk-dec-grid").innerHTML = ""; decGrid = null;
+        if (!toks.every(function (t) { return /^\d+$/.test(t); })) { $("gk-dec-err").textContent = "Bitte nur ganze Zahlen eingeben, getrennt durch Komma oder Leerzeichen."; return; }
+        var d = K.bwDecode(toks.map(Number), +$("gk-dec-w").value);
+        if (d.err) { $("gk-dec-err").textContent = d.err; return; }
+        decGrid = d.grid;
+        var g = $("gk-dec-grid"), w = d.grid[0].length, h = "";
+        g.style.gridTemplateColumns = "repeat(" + w + ", auto)";
+        d.grid.forEach(function (row) { row.forEach(function (v) { h += "<div class='gk-px" + (v ? " gk-b" : "") + "'></div>"; }); });
+        g.innerHTML = h;
+    });
+    $("gk-dec-load").addEventListener("click", function () {
+        if (!decGrid) { $("gk-dec-go").click(); }
+        if (!decGrid) { return; }
+        if (decGrid[0].length > 24 || decGrid.length > 24) { $("gk-dec-err").textContent = "Für den Editor höchstens 24 × 24 Pixel."; return; }
+        grid = decGrid.map(function (r) { return r.slice(); }); W = grid[0].length; Hh = grid.length;
+        $("gk-w").value = W; $("gk-h").value = Hh; drawGrid(); update();
+    });
+
+    grid = TPL["Herz"].map(function (r) { return Array.from(r).map(Number); });
+    drawGrid(); update();
+})();
+</script>
+</body>
+</html>
