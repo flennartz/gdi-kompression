@@ -18,6 +18,16 @@
         #gk table.gk-rows td {padding: 1px 8px;}
         #gk table.gk-rows tr.gk-cur td {background: #fff3c4;}
         #gk .gk-merged {font-family: ui-monospace, Consolas, monospace; word-break: break-word;}
+        /* Farbbild */
+        #gk .gk-cgrid {display: inline-grid; gap: 0; border: 1px solid #999; user-select: none; touch-action: none; background: #ccc;}
+        #gk .gk-cpx {box-sizing: border-box; border-right: 1px solid rgba(0,0,0,0.08); border-bottom: 1px solid rgba(0,0,0,0.08); cursor: crosshair;}
+        #gk .gk-cpx.gk-run {outline: 2px solid #e07b00; outline-offset: -2px; z-index: 1;}
+        #gk .gk-cpx.gk-past {opacity: 0.45;}
+        #gk .gk-cpx.gk-sel {outline: 2px dashed #3367d6; outline-offset: -2px;}
+        #gk .gk-pal {display: flex; flex-wrap: wrap; gap: 4px;}
+        #gk .gk-pal button {display: inline-flex; align-items: center; gap: 5px; font-family: ui-monospace, Consolas, monospace;}
+        #gk .gk-pal .gk-sw {width: 14px; height: 14px;}
+        #gk .gk-chip.gk-cnt {background: #f3f3f3; color: #555;}
     </style>
 </head>
 <body>
@@ -30,6 +40,7 @@
 
     <div class="gk-tabs" role="tablist">
         <button type="button" role="tab" aria-selected="true" data-tab="bytes">Bytefolge</button>
+        <button type="button" role="tab" aria-selected="false" data-tab="farbe">Farbbild (8 Bit/Pixel)</button>
         <button type="button" role="tab" aria-selected="false" data-tab="bild">Schwarz-Weiß-Bild</button>
     </div>
 
@@ -75,6 +86,53 @@
             <summary>Alle Schritte als Tabelle</summary>
             <table class="gk-tab" id="gk-hextab"></table>
         </details>
+    </section>
+
+    <!-- ================= Farbbild ================= -->
+    <section id="gk-tab-farbe" hidden>
+        <div class="gk-info">
+            Ein Bild mit 8 Bit pro Pixel wird <strong>Zeile für Zeile</strong> als Bytefolge gespeichert – jedes Pixel ist
+            ein Byte, das eine Farbe aus einer bekannten Farbpalette bezeichnet. Diese Bytefolge wird dann wie im Reiter
+            „Bytefolge“ lauflängencodiert. Läufe zählen dabei über das Zeilenende hinweg weiter; Läufe mit mehr als 256
+            Pixeln werden aufgeteilt (Anzahl <code>00</code> = 256). Die Zeilenumbrüche in der Ausgabe dienen nur dem
+            Verständnis.
+        </div>
+        <div class="gk-bar">
+            <label>Breite <input type="number" id="gk-cw" min="2" max="64" value="32"></label>
+            <label>Höhe <input type="number" id="gk-ch" min="1" max="64" value="32"></label>
+            <button type="button" id="gk-cresize">Größe übernehmen</button>
+            <span class="gk-sep"></span>
+            <span class="gk-small">Vorlagen:</span>
+            <span id="gk-ctpl" class="gk-bar"></span>
+        </div>
+        <div class="gk-bar">
+            <span>Farbe:</span>
+            <span class="gk-pal" id="gk-pal"></span>
+            <span class="gk-sep"></span>
+            <span>Werkzeug:</span>
+            <button type="button" data-tool="pen" aria-pressed="true">Stift</button>
+            <button type="button" data-tool="rect" aria-pressed="false">Rechteck füllen</button>
+            <button type="button" id="gk-cfill">Alles füllen</button>
+        </div>
+        <div class="gk-bar">
+            <span>Verfahren:</span>
+            <button type="button" data-cmode="pairs" aria-pressed="true">Byte-Paare</button>
+            <button type="button" data-cmode="marker" aria-pressed="false">Markerbyte ff</button>
+            <span class="gk-small" id="gk-cmarknote" style="display:none">(Läufe ab Länge 3 mit Marker; Weiß hat den Wert <code>ff</code> und wird einzeln als <code>ff ff</code> geschrieben)</span>
+        </div>
+        <p class="gk-small">Stift: Klicken oder ziehen. Rechteck: auf eine Ecke drücken, zur gegenüberliegenden Ecke ziehen und loslassen.</p>
+        <div class="gk-cols">
+            <div style="flex:0 0 auto">
+                <div id="gk-cgrid" class="gk-cgrid"></div>
+            </div>
+            <div class="gk-col">
+                <div class="gk-bar" id="gk-cplayer"></div>
+                <div class="gk-expl" id="gk-cexpl"></div>
+                <div class="gk-stats" id="gk-cstats"></div>
+                <h4>Komprimierte Bytefolge</h4>
+                <div id="gk-cout" class="gk-mono"></div>
+            </div>
+        </div>
     </section>
 
     <!-- ================= Schwarz-Weiß-Bild ================= -->
@@ -137,6 +195,7 @@
         b.addEventListener("click", function () {
             document.querySelectorAll("[data-tab]").forEach(function (x) { x.setAttribute("aria-selected", x === b ? "true" : "false"); });
             $("gk-tab-bytes").hidden = b.dataset.tab !== "bytes";
+            $("gk-tab-farbe").hidden = b.dataset.tab !== "farbe";
             $("gk-tab-bild").hidden = b.dataset.tab !== "bild";
         });
     });
@@ -380,6 +439,183 @@
 
     grid = TPL["Herz"].map(function (r) { return Array.from(r).map(Number); });
     drawGrid(); update();
+
+    /* =================== Farbbild (8 Bit pro Pixel) =================== */
+    var PAL = [
+        {v: 0xa0, name: "Gelb", css: "#f2d40f"}, {v: 0x00, name: "Schwarz", css: "#111111"}, {v: 0xff, name: "Weiß", css: "#ffffff"},
+        {v: 0x3c, name: "Blau", css: "#2f6db5"}, {v: 0xc8, name: "Rot", css: "#d33a2c"}, {v: 0x5a, name: "Grün", css: "#3a9d4f"},
+        {v: 0x80, name: "Grau", css: "#9a9a9a"}
+    ];
+    var PALV = new Map(PAL.map(function (p) { return [p.v, p]; }));
+    var CW = 32, CH = 32, cimg = [], cur = 0xa0, tool = "pen", cmode = "pairs", cdown = false, anchor = null, CR = null;
+    function textOn(css) { return (css === "#111111" || css === "#2f6db5" || css === "#d33a2c" || css === "#3a9d4f") ? "#fff" : "#111"; }
+    function cfillAll(v) { cimg = new Array(CW * CH).fill(v); }
+    function rect(img, w, r0, c0, r1, c1, v) {
+        var r, c;
+        for (r = Math.min(r0, r1); r <= Math.max(r0, r1); r++) { for (c = Math.min(c0, c1); c <= Math.max(c0, c1); c++) { img[r * w + c] = v; } }
+    }
+    var CTPL = {
+        "Gelb mit Balken": function () {
+            CW = 32; CH = 32; cfillAll(0xa0); rect(cimg, CW, 4, 15, 27, 16, 0x00);
+        },
+        "Flagge": function () {
+            CW = 30; CH = 18; cfillAll(0x00); rect(cimg, CW, 6, 0, 11, 29, 0xc8); rect(cimg, CW, 12, 0, 17, 29, 0xa0);
+        },
+        "Fenster": function () {
+            CW = 24; CH = 24; cfillAll(0xff); rect(cimg, CW, 0, 0, 23, 23, 0x3c); rect(cimg, CW, 2, 2, 21, 21, 0xff);
+            rect(cimg, CW, 2, 11, 21, 12, 0x3c); rect(cimg, CW, 11, 2, 12, 21, 0x3c);
+        },
+        "Großes Bild": function () {
+            CW = 64; CH = 64; cfillAll(0x80); rect(cimg, CW, 20, 30, 29, 39, 0x00);
+        },
+        "Schachbrett": function () {
+            CW = 8; CH = 8; cfillAll(0xff);
+            for (var i = 0; i < 64; i++) { if (((i % 8) + Math.floor(i / 8)) % 2) { cimg[i] = 0x00; } }
+        },
+        "Bunte Streifen": function () {
+            CW = 14; CH = 10; cimg = [];
+            for (var i = 0; i < CW * CH; i++) { cimg.push(PAL[(i % CW) % PAL.length].v); }
+        }
+    };
+    Object.keys(CTPL).forEach(function (name) {
+        var b = document.createElement("button");
+        b.type = "button"; b.textContent = name;
+        b.addEventListener("click", function () { CTPL[name](); $("gk-cw").value = CW; $("gk-ch").value = CH; drawC(); cupdate(); });
+        $("gk-ctpl").appendChild(b);
+    });
+    PAL.forEach(function (p) {
+        var b = document.createElement("button");
+        b.type = "button"; b.dataset.col = p.v;
+        b.setAttribute("aria-pressed", p.v === cur ? "true" : "false");
+        b.innerHTML = "<span class='gk-sw' style='background:" + p.css + "'></span>" + p.name + " " + K.hex2(p.v);
+        b.addEventListener("click", function () {
+            cur = p.v;
+            document.querySelectorAll("#gk-pal button").forEach(function (x) { x.setAttribute("aria-pressed", x === b ? "true" : "false"); });
+        });
+        $("gk-pal").appendChild(b);
+    });
+    document.querySelectorAll("[data-tool]").forEach(function (b) {
+        b.addEventListener("click", function () {
+            tool = b.dataset.tool;
+            document.querySelectorAll("[data-tool]").forEach(function (x) { x.setAttribute("aria-pressed", x === b ? "true" : "false"); });
+        });
+    });
+    document.querySelectorAll("[data-cmode]").forEach(function (b) {
+        b.addEventListener("click", function () {
+            cmode = b.dataset.cmode;
+            document.querySelectorAll("[data-cmode]").forEach(function (x) { x.setAttribute("aria-pressed", x === b ? "true" : "false"); });
+            $("gk-cmarknote").style.display = cmode === "marker" ? "" : "none";
+            cupdate();
+        });
+    });
+    $("gk-cfill").addEventListener("click", function () { cfillAll(cur); drawC(); cupdate(); });
+    $("gk-cresize").addEventListener("click", function () {
+        CW = Math.max(2, Math.min(64, +$("gk-cw").value || 32)); CH = Math.max(1, Math.min(64, +$("gk-ch").value || 32));
+        $("gk-cw").value = CW; $("gk-ch").value = CH; cfillAll(0xff); drawC(); cupdate();
+    });
+
+    function cellSize() { return Math.max(7, Math.min(20, Math.floor(512 / Math.max(CW, CH)))); }
+    function drawC() {
+        var g = $("gk-cgrid"), s = cellSize(), h = "", i;
+        g.style.gridTemplateColumns = "repeat(" + CW + ", " + s + "px)";
+        for (i = 0; i < CW * CH; i++) {
+            h += "<div class='gk-cpx' data-i='" + i + "' style='width:" + s + "px;height:" + s + "px;background:" + PALV.get(cimg[i]).css + "'></div>";
+        }
+        g.innerHTML = h;
+    }
+    function cellIdx(ev) {
+        var e2 = document.elementFromPoint(ev.clientX, ev.clientY);
+        var t = e2 && e2.closest ? e2.closest(".gk-cpx") : null;
+        return t && $("gk-cgrid").contains(t) ? +t.dataset.i : -1;
+    }
+    function setPx(i, v) {
+        if (cimg[i] === v) { return false; }
+        cimg[i] = v;
+        var el = $("gk-cgrid").children[i];
+        if (el) { el.style.background = PALV.get(v).css; }
+        return true;
+    }
+    function showSel(i) {
+        document.querySelectorAll("#gk-cgrid .gk-sel").forEach(function (x) { x.classList.remove("gk-sel"); });
+        if (anchor === null || i < 0) { return; }
+        var r0 = Math.floor(anchor / CW), c0 = anchor % CW, r1 = Math.floor(i / CW), c1 = i % CW, r, c, ch = $("gk-cgrid").children;
+        for (r = Math.min(r0, r1); r <= Math.max(r0, r1); r++) { for (c = Math.min(c0, c1); c <= Math.max(c0, c1); c++) { ch[r * CW + c].classList.add("gk-sel"); } }
+    }
+    $("gk-cgrid").addEventListener("pointerdown", function (ev) {
+        var i = cellIdx(ev); if (i < 0) { return; }
+        ev.preventDefault(); cdown = true;
+        if (tool === "rect") { anchor = i; showSel(i); } else if (setPx(i, cur)) { cupdate(); }
+    });
+    $("gk-cgrid").addEventListener("pointermove", function (ev) {
+        if (!cdown) { return; }
+        var i = cellIdx(ev); if (i < 0) { return; }
+        if (tool === "rect") { showSel(i); } else if (setPx(i, cur)) { cupdate(); }
+    });
+    window.addEventListener("pointerup", function (ev) {
+        if (!cdown) { return; }
+        cdown = false;
+        if (tool === "rect" && anchor !== null) {
+            var i = cellIdx(ev);
+            if (i < 0) { i = anchor; }
+            rect(cimg, CW, Math.floor(anchor / CW), anchor % CW, Math.floor(i / CW), i % CW, cur);
+            anchor = null; drawC(); cupdate();
+        }
+    });
+
+    var cPlayer = GdiPlayer({root: $("gk-cplayer"), onShow: showC});
+    function cupdate() {
+        CR = cmode === "pairs" ? K.rlePairsEncode(cimg) : K.rleMarkerEncode(cimg, 3);
+        cPlayer.load(CR.steps.length, true);
+    }
+    function colorChip(b, extra) {
+        var p = PALV.get(b);
+        return "<span class='gk-chip " + (extra || "") + "' style='background:" + (p ? p.css : "#fff") + ";color:" + (p ? textOn(p.css) : "#111") + "'>" + K.hex2(b) + "</span>";
+    }
+    function stepChips(st, isNew) {
+        var o = st.out, cls = isNew ? "gk-outnew" : "";
+        if (cmode === "pairs") { return "<span class='gk-chip gk-cnt " + cls + "'>" + K.hex2(o[0]) + "</span>" + colorChip(o[1], cls); }
+        if (o.length === 3) { return "<span class='gk-chip gk-mark " + cls + "'>ff</span><span class='gk-chip gk-cnt " + cls + "'>" + K.hex2(o[1]) + "</span>" + colorChip(o[2], cls); }
+        if (o.length === 2) { return "<span class='gk-chip gk-mark " + cls + "'>ff</span>" + colorChip(o[1], cls); }
+        return colorChip(o[0], cls);
+    }
+    function showC(k) {
+        if (!CR) { return; }
+        var st = k > 0 ? CR.steps[k - 1] : null, ch = $("gk-cgrid").children, i;
+        for (i = 0; i < ch.length; i++) {
+            var inRun = st && i >= st.start && i < st.start + st.len;
+            ch[i].classList.toggle("gk-run", !!inRun);
+            ch[i].classList.toggle("gk-past", !!(st && k < CR.steps.length && i < st.start));
+        }
+        // Ausgabe: bis zum aktuellen Schritt, je Bildzeile eine Zeile (Umbruch nur zur Übersicht)
+        var shownSteps = CR.steps.slice(0, k), lines = [], line = "", row = 0, LIMIT = 400;
+        shownSteps.slice(0, LIMIT).forEach(function (s, idx) {
+            var r = Math.floor(s.start / CW);
+            if (r !== row && line) { lines.push(line); line = ""; }
+            row = r;
+            line += "<span style='display:inline-flex;gap:2px;margin-right:6px'>" + stepChips(s, idx === k - 1) + "</span>";
+        });
+        if (line) { lines.push(line); }
+        $("gk-cout").innerHTML = k ? lines.map(function (l) { return "<div class='gk-chips'>" + l + "</div>"; }).join("") +
+            (shownSteps.length > LIMIT ? "<div class='gk-small'>… und " + (shownSteps.length - LIMIT) + " weitere Läufe</div>" : "")
+            : "<span class='gk-small'>(noch leer – „Schritt vor“ oder „Abspielen“)</span>";
+        var e = $("gk-cexpl"), raw = CW * CH, out = CR.out.length;
+        e.className = "gk-expl" + (k === CR.steps.length ? " gk-done" : "");
+        if (!st) {
+            e.innerHTML = "Das Bild (" + CW + " × " + CH + " = " + raw + " Pixel = " + raw + " Byte) wird Zeile für Zeile von links oben nach rechts unten gelesen und in Läufe gleicher Farbe zerlegt.";
+        } else {
+            var p = PALV.get(st.value), r0 = Math.floor(st.start / CW) + 1, c0 = st.start % CW + 1, endI = st.start + st.len - 1, r1 = Math.floor(endI / CW) + 1;
+            e.innerHTML = "Lauf " + k + ": " + st.len + " × " + p.name + " (<code>" + K.hex2(st.value) + "</code>) ab Zeile " + r0 + ", Spalte " + c0 +
+                (r1 !== r0 ? " bis Zeile " + r1 + " (über das Zeilenende hinweg)" : "") + " → <code>" + K.toHex(st.out) + "</code>" + (st.note ? " – " + esc(st.note) : "") + ".";
+            if (k === CR.steps.length) {
+                e.innerHTML += "<br><strong>Fertig:</strong> " + raw + " Byte unkomprimiert, " + out + " Byte komprimiert." + (out > raw ? " Bei so vielen kurzen Läufen lohnt sich die Lauflängencodierung nicht." : "");
+            }
+        }
+        var pct = Math.round(out / raw * 1000) / 10;
+        $("gk-cstats").innerHTML = "<div class='gk-stat'>unkomprimiert<b>" + raw + " Byte</b><span class='gk-small'>" + CW + " × " + CH + " Pixel · 1 Byte/Pixel</span></div>" +
+            "<div class='gk-stat " + (out < raw ? "gk-best" : "") + "'>komprimiert<b>" + out + " Byte</b><span class='gk-small'>" + CR.steps.length + " Läufe</span></div>" +
+            "<div class='gk-stat'>Verhältnis<b>" + String(pct).replace(".", ",") + " %</b></div>";
+    }
+    CTPL["Gelb mit Balken"](); drawC(); cupdate();
 })();
 </script>
 </body>

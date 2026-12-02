@@ -15,6 +15,10 @@ ausprobieren und auch wieder decodieren.
   - Im Marker-Verfahren werden nur lange Läufe als `ff Anzahl Wert` gespeichert, einzelne Werte direkt, und `ff` selbst wird verdoppelt.
   - Die Anzahl `00` steht für 256.
   - Der aktuelle Lauf und das erzeugte Ausgabestück werden markiert, dazu gibt es einen Größenvergleich.
+- **Farbbild (8 Bit/Pixel):**
+  - Bild mit einer Farbpalette malen (Stift oder Rechteck füllen, bis 64 × 64 Pixel) oder eine Vorlage wählen.
+  - Das Bild wird Zeile für Zeile als Bytefolge gelesen und mit Byte-Paaren oder Markerbyte codiert; Läufe zählen über das Zeilenende hinweg.
+  - Der aktuelle Lauf wird im Bild markiert, die Ausgabe erscheint farbig je Bildzeile, dazu ein Größenvergleich.
 - **Schwarz-Weiß-Bild:**
   - Pixelbild zeichnen oder eine Vorlage wählen.
   - Die Zeilen werden abgetastet und die Lauflängen je Zeile angezeigt (beginnend mit Weiß, ggf. mit 0).
