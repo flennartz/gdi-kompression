@@ -29,7 +29,7 @@ ausprobieren und auch wieder decodieren.
 
 - Häufigkeitstabelle eines beliebigen Textes.
 - **Rangcode** `1, 01, 001, …` nach absteigender Häufigkeit; das seltenste Zeichen erhält die reine Nullfolge.
-- **Huffman-Codierung** mit schrittweise aufgebautem Baum.
+- **Huffman-Codierung** mit schrittweise aufgebautem Baum – als Ergänzung; das Verfahren ist nicht Teil der Vorlesung, worauf die Seite in einer Infobox hinweist.
 - Farbig segmentierter Bitstrom, Vergleich mit 8 Bit (ASCII) und 16 Bit (UTF-16) pro Zeichen.
 - Decodieren einer Bitfolge mit der aktuellen Codetabelle.
 

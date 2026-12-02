@@ -38,10 +38,15 @@
     <div class="gk-bar">
         <span>Verfahren:</span>
         <button type="button" data-m="rank" aria-pressed="true">Rangcode 1, 01, 001, …</button>
-        <button type="button" data-m="huff" aria-pressed="false">Huffman</button>
+        <button type="button" data-m="huff" aria-pressed="false">Huffman (Ergänzung)</button>
     </div>
     <div id="gk-err" class="gk-err"></div>
 
+    <div class="gk-warning" id="gk-huffnote" hidden>
+        <strong>Hinweis:</strong> Das Huffman-Verfahren ist <strong>nicht Teil der Vorlesung</strong> und wird hier nur
+        als Ergänzung angeboten – zum Vergleich mit dem Rangcode und für alle, die sich weiter in das Thema einarbeiten
+        möchten. Für Übungen und Prüfung ist der Rangcode maßgeblich.
+    </div>
     <div class="gk-info" id="gk-methodinfo"></div>
 
     <div class="gk-cols">
@@ -129,6 +134,7 @@
 
     function render() {
         if (!S) { return; }
+        $("gk-huffnote").hidden = method !== "huff";
         $("gk-methodinfo").innerHTML = method === "rank"
             ? "<strong>Rangcode:</strong> Die Zeichen werden nach absteigender Häufigkeit sortiert und erhalten der Reihe nach " +
             "<code>1</code>, <code>01</code>, <code>001</code>, <code>0001</code>, … Das letzte (seltenste) Zeichen darf die reine " +
@@ -162,7 +168,7 @@
         }
         var best = Math.min(rb, hb);
         $("gk-stats").innerHTML = st("ASCII (8 Bit)", n * 8, false) + st("UTF-16 (16 Bit)", n * 16, false) +
-            st("Rangcode", rb, rb === best) + st("Huffman", hb, hb === best);
+            st("Rangcode", rb, rb === best) + st("Huffman (Ergänzung)", hb, hb === best);
     }
 
     function segHTML(parts, hl) {
